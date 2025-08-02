@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orthodox Church Map</title>
+    <!-- Leaflet CSS for map styling -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          crossorigin=""/>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c; /* Dark background */
+            color: #e2e8f0;
+        }
+
+        #app-container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+        }
+
+        header {
+            background-color: #2d3748;
+            padding: 1rem;
+            text-align: center;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            z-index: 1000; /* Ensure header is above map */
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        #map-container {
+            flex-grow: 1; /* Make the map fill the remaining space */
+            position: relative;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+
+        /* Basic message box for non-alert messages */
+        #message-box {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 8px;
+            display: none; /* Hidden by default */
+            z-index: 2000;
+        }
+
+        /* Custom marker icon style */
+        .church-icon {
+            background-image: url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/svgs/solid/place-of-worship.svg');
+            background-size: cover;
+            width: 25px;
+            height: 41px;
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <header>
+        <h1>Ethiopian Orthodox Churches Map</h1>
+    </header>
+
+    <div id="map-container">
+        <div id="map"></div>
+        <div id="message-box"></div>
+    </div>
+</div>
+
+<!-- Leaflet JavaScript -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        crossorigin=""></script>
+
+<script>
+    // Use window.onload to ensure the script runs only after all resources have been loaded.
+    window.onload = function() {
+        // Check if Leaflet is loaded before proceeding
+        if (typeof L === 'undefined') {
+            console.error('Leaflet.js library is not loaded. Please check the script link.');
+            return;
+        }
+
+        // --- Configuration ---
+        const initialCoords = [9.025, 38.746]; // Centered on Addis Ababa, Ethiopia
+        const initialZoom = 13;
+        const messageDuration = 3000; // 3 seconds
+        const nearbyRadius = 5; // Radius in kilometers for "nearby" churches
+        const allMarkers = [];
+
+        // --- UI Elements ---
+        const messageBox = document.getElementById('message-box');
+
+        // --- Map Initialization ---
+        const map = L.map('map').setView(initialCoords, initialZoom);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="http://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        }).addTo(map);
+
+        // --- Church Data ---
+        const churches = [
+            {
+                name: "St. George's Cathedral",
+                lat: 9.0347,
+                lng: 38.7554,
+                purpose: "A historic church and museum, known for its octagonal shape."
+            },
+            {
+                name: "Holy Trinity Cathedral",
+                lat: 9.0264,
+                lng: 38.7618,
+                purpose: "The most important place of worship in Ethiopia, burial place of Emperor Haile Selassie."
+            },
+            {
+                name: "Medhane Alem Church",
+                lat: 9.0145,
+                lng: 38.7614,
+                purpose: "One of the largest churches in Africa, dedicated to Jesus Christ."
+            },
+            {
+                name: "Kidane Mihret Church",
+                lat: 9.0055,
+                lng: 38.7645,
+                purpose: "A revered church dedicated to the Virgin Mary."
+            },
+            {
+                name: "Debre Libanos Monastery",
+                lat: 9.7718,
+                lng: 38.8687,
+                purpose: "A significant monastery and pilgrimage site (further north, for context)."
+            }
+        ];
+
+        // --- Functions ---
+        function showMessage(text) {
+            messageBox.textContent = text;
+            messageBox.style.display = 'block';
+            setTimeout(() => {
+                messageBox.style.display = 'none';
+            }, messageDuration);
+        }
+
+        function distanceBetween(lat1, lon1, lat2, lon2) {
+            const R = 6371; // Radius of the Earth in km
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon/2) * Math.sin(dLon/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            const d = R * c; // Distance in km
+            return d;
+        }
+
+        function clearHighlights() {
+            allMarkers.forEach(marker => {
+                const defaultIcon = new L.Icon.Default();
+                marker.setIcon(defaultIcon);
+            });
+        }
+
+        function findNearbyChurches(e) {
+            clearHighlights(); // Clear previous highlights
+            const clickedLat = e.latlng.lat;
+            const clickedLng = e.latlng.lng;
+            let foundNearby = false;
+
+            const churchIcon = L.icon({
+                iconUrl: 'https://cdn.rawgit.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
+                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
+                iconSize: [25, 41],
+                iconAnchor: [12, 41],
+                popupAnchor: [1, -34],
+                shadowSize: [41, 41]
+            });
+
+            allMarkers.forEach(marker => {
+                const markerLat = marker.getLatLng().lat;
+                const markerLng = marker.getLatLng().lng;
+                const distance = distanceBetween(clickedLat, clickedLng, markerLat, markerLng);
+
+                if (distance < nearbyRadius) {
+                    foundNearby = true;
+                    marker.setIcon(churchIcon);
+                    marker.openPopup();
+                }
+            });
+
+            if (foundNearby) {
+                showMessage(`Found churches within ${nearbyRadius} km of your click!`);
+            } else {
+                showMessage(`No churches found within ${nearbyRadius} km.`);
+            }
+        }
+
+        // --- Main Execution ---
+        // Create a marker for each church
+        churches.forEach(church => {
+            const marker = L.marker([church.lat, church.lng])
+                .addTo(map)
+                .bindPopup(`<b>${church.name}</b><br>${church.purpose}`);
+            allMarkers.push(marker);
+        });
+
+        // Add a click listener to the map to find nearby churches
+        map.on('click', findNearbyChurches);
+
+        showMessage('Click anywhere on the map to find nearby churches!');
+    };
+</script>
+</body>
+</html>
